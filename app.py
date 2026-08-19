@@ -3,6 +3,9 @@ import pandas as pd
 import numpy as np
 import os
 import json
+import subprocess
+import sys
+import time
 
 from preprocessing import preprocess_pipeline
 from recommendation import RestaurantRecommender, MODEL_DIR, METADATA_PATH, TFIDF_MATRIX_PATH
@@ -14,6 +17,49 @@ from utils import (
     popular_restaurants_chart, listed_type_chart,
     rest_type_chart, render_restaurant_card,
 )
+
+# ============================================================================
+# CRITICAL: Ensure model is trained BEFORE Streamlit serves any pages
+# ============================================================================
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+DATASET_PATH = os.path.join(BASE_DIR, "dataset.csv")
+
+def ensure_model_exists():
+    """Ensure model is trained before app serves any pages"""
+    if os.path.exists(TFIDF_MATRIX_PATH) and os.path.exists(METADATA_PATH):
+        return True
+    
+    # Model missing - show training page
+    st.set_page_config(page_title="Training...", page_icon="⏳", layout="wide")
+    col1, col2, col3 = st.columns([1, 2, 1])
+    with col2:
+        st.markdown("""
+        <div style='text-align: center; padding: 60px 20px;'>
+            <div style='font-size: 4rem; margin-bottom: 20px; animation: spin 2s linear infinite;'>⏳</div>
+            <h1 style='color: #00E676;'>Training Model...</h1>
+            <p style='color: #8892a4;'>This may take 2-5 minutes on first startup.</p>
+            <style>@keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }</style>
+        </div>
+        """, unsafe_allow_html=True)
+    
+    train_script = os.path.join(BASE_DIR, "train_model.py")
+    try:
+        result = subprocess.run([sys.executable, train_script], cwd=BASE_DIR, capture_output=True, text=True, timeout=600)
+        if result.returncode != 0:
+            st.error(f"Training failed:\n{result.stderr}")
+            st.stop()
+        st.success("✅ Trained! Reloading...")
+        time.sleep(1)
+        st.rerun()
+        return True
+    except Exception as e:
+        st.error(f"Error: {str(e)}")
+        st.stop()
+        return False
+
+# Call at module load
+ensure_model_exists()
+
 
 st.set_page_config(
     page_title="AI Restaurant Recommender",
